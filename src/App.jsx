@@ -79,15 +79,25 @@ function Dashboard({ session, confirmationMessage }) {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [search, setSearch] = useState('')
+  const [adminTarget, setAdminTarget] = useState('')
+  const [adminAmount, setAdminAmount] = useState('')
+  const [adminReason, setAdminReason] = useState('')
+  const [adminAction, setAdminAction] = useState('credit')
+  const [newItemTitle, setNewItemTitle] = useState('')
+  const [newItemDescription, setNewItemDescription] = useState('')
+  const [newItemPrice, setNewItemPrice] = useState('')
+  const [newItemStock, setNewItemStock] = useState('')
   const user = session.user
   const isAdmin = user.app_metadata?.role === 'admin'
 
   async function load() {
+    const itemsQuery = supabase.from('market_items').select('id,title,description,price,stock,active').order('price')
+    if (!isAdmin) itemsQuery.eq('active', true)
     const [{data: p}, {data: w}, {data: tx}, {data: items}, {data: purchases}] = await Promise.all([
       supabase.from('profiles').select('id, username, created_at').eq('id', user.id).maybeSingle(),
       supabase.from('wallets').select('balance').eq('user_id', user.id).maybeSingle(),
       supabase.from('transactions').select('id, sender_id, recipient_id, amount, kind, created_at, sender:profiles!transactions_sender_id_fkey(username), recipient:profiles!transactions_recipient_id_fkey(username)').or(`sender_id.eq.${user.id},recipient_id.eq.${user.id}`).order('created_at',{ascending:false}).limit(30),
-      supabase.from('market_items').select('id,title,description,price,stock').eq('active',true).order('price'),
+      itemsQuery,
       supabase.from('market_orders').select('id,item_title,amount,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(10)
     ])
     setProfile(p); setBalance(w?.balance || 0); setHistory(tx || []); setMarketItems(items || []); setOrders(purchases || [])
@@ -111,18 +121,79 @@ function Dashboard({ session, confirmationMessage }) {
     else { setNotice(`Покупка «${item.title}» оформлена!`); await load() }
     setBusy(false)
   }
+  async function adjustEgl(e) {
+    e.preventDefault(); setBusy(true); setNotice('')
+    const n = Number(adminAmount)
+    if (!Number.isSafeInteger(n) || n <= 0) { setNotice('Укажи целую положительную сумму EGL.'); setBusy(false); return }
+    const {error} = await supabase.rpc('admin_adjust_egl', {
+      p_username: adminTarget.trim().replace(/^@/, ''),
+      p_amount: n,
+      p_reason: adminReason.trim(),
+      p_credit: adminAction === 'credit'
+    })
+    if (error) setNotice(error.message)
+    else { setNotice('Операция с EGL выполнена.'); setAdminAmount(''); setAdminReason(''); await load() }
+    setBusy(false)
+  }
+  async function createMarketItem(e) {
+    e.preventDefault(); setBusy(true); setNotice('')
+    const price = Number(newItemPrice)
+    const stock = newItemStock.trim() === '' ? null : Number(newItemStock)
+    if (!Number.isSafeInteger(price) || price <= 0 || (stock !== null && (!Number.isSafeInteger(stock) || stock < 0))) {
+      setNotice('Проверь цену и остаток товара.'); setBusy(false); return
+    }
+    const {error} = await supabase.rpc('admin_create_market_item', {
+      p_title: newItemTitle.trim(), p_description: newItemDescription.trim(), p_price: price, p_stock: stock
+    })
+    if (error) setNotice(error.message)
+    else { setNotice('Предмет добавлен в маркет.'); setNewItemTitle(''); setNewItemDescription(''); setNewItemPrice(''); setNewItemStock(''); await load() }
+    setBusy(false)
+  }
+  async function toggleMarketItem(item) {
+    setBusy(true); setNotice('')
+    const {error} = await supabase.rpc('admin_set_market_item_active', {p_item_id:item.id,p_active:!item.active})
+    if (error) setNotice(error.message)
+    else { setNotice(item.active ? 'Предмет скрыт из маркета.' : 'Предмет снова доступен.'); await load() }
+    setBusy(false)
+  }
   async function logout() { await supabase.auth.signOut() }
   const visibleHistory = useMemo(()=>history.filter(x=>(x.sender?.username||'').includes(search.toLowerCase())||(x.recipient?.username||'').includes(search.toLowerCase())),[history,search])
   return <div className="app-shell"><header className="topbar"><a className="brand" href="#"><span className="brand-icon"><Bird/></span><span>EAGLE <b>COIN</b></span></a><div className="user-chip">@{profile?.username || '...'}</div><button className="icon-btn" onClick={logout} aria-label="Выйти"><LogOut size={18}/></button></header>
     <main className="dashboard">{confirmationMessage && <div className="message">{confirmationMessage}</div>}<PromoBanner/><div className="welcome"><div><div className="eyebrow">EAGLE WALLET</div><h1>Привет, {profile?.username || 'орёл'} 👋</h1><p>Твой центр управления EGL</p></div><div className="avatar"><Bird/></div></div>
       <section className="balance-card"><div className="balance-top"><span><Coins size={17}/> ОБЩИЙ БАЛАНС</span><span className="live-dot">● Активен</span></div><div className="balance-value">{money(balance)} <small>EGL</small></div><div className="balance-bottom"><span>Внутренние единицы EAGLE COIN</span><span>№ {shortId(user.id)}</span></div></section>
-      <nav className="tabs"><button className={tab==='wallet'?'active':''} onClick={()=>setTab('wallet')}><Wallet/>Кошелёк</button><button className={tab==='send'?'active':''} onClick={()=>setTab('send')}><ArrowUpRight/>Перевести</button><button className={tab==='market'?'active':''} onClick={()=>setTab('market')}><Store/>Маркет</button></nav>
+      <nav className="tabs"><button className={tab==='wallet'?'active':''} onClick={()=>setTab('wallet')}><Wallet/>Кошелёк</button><button className={tab==='send'?'active':''} onClick={()=>setTab('send')}><ArrowUpRight/>Перевести</button><button className={tab==='market'?'active':''} onClick={()=>setTab('market')}><Store/>Маркет</button>{isAdmin&&<button className={tab==='admin'?'active':''} onClick={()=>setTab('admin')}><ShieldCheck/>Админка</button>}</nav>
       {tab==='wallet' && <section className="panel"><div className="panel-heading"><div><h2>Последние операции</h2><p>История движения EGL</p></div><Clock3/></div><div className="history-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Поиск по username"/></div>
         {visibleHistory.length===0?<div className="empty"><div className="empty-icon"><Coins/></div><b>Пока тихо</b><p>Здесь появятся твои переводы и начисления.</p></div>:visibleHistory.map(t=>{const incoming=t.recipient_id===user.id;return <div className="transaction" key={t.id}><div className={'tx-icon '+(incoming?'in':'out')}>{incoming?<ArrowDownLeft/>:<ArrowUpRight/>}</div><div className="tx-main"><b>{t.kind==='promo_reward'?'Бонус за регистрацию':t.kind==='admin_credit'?'Начисление':t.kind==='market_purchase'?'Покупка в Eagle Market':t.kind==='admin_debit'?'Списание администратора':incoming?'От '+(t.sender?.username||'пользователя'):'Кому '+(t.recipient?.username||'пользователю')}</b><small>{new Date(t.created_at).toLocaleString('ru-RU')}</small></div><strong className={incoming?'positive':'negative'}>{incoming?'+':'−'}{money(t.amount)} EGL</strong></div>})}
       </section>}
       {tab==='send' && <section className="panel"><div className="panel-heading"><div><h2>Отправить EGL</h2><p>Перевод по уникальному username</p></div><ArrowLeftRight/></div><form className="transfer-form" onSubmit={transfer}><label>Получатель<input value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="@username" required/></label><label>Количество EGL<input type="number" min="1" step="1" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Например, 100" required/></label><div className="available">Доступно: <b>{money(balance)} EGL</b></div>{notice&&<div className="message">{notice}</div>}<button className="primary full" disabled={busy}>{busy?'Отправляем…':'Подтвердить перевод'}</button></form></section>}
-      {tab==='market' && <section className="panel"><div className="panel-heading"><div><h2>Eagle Market</h2><p>Покупай цифровые предметы за EGL</p></div><ShoppingBag/></div>{notice && <div className="message market-message">{notice}</div>}<div className="market-grid">{marketItems.length===0 ? <div className="empty"><div className="empty-icon"><Store/></div><b>Пока нет товаров</b><p>Каталог скоро пополнится.</p></div> : marketItems.map(item=><article className="market-item" key={item.id}><div className="market-item-art"><ShoppingBag/></div><div className="market-item-copy"><b>{item.title}</b><p>{item.description}</p><small>{item.stock===null?'Без ограничения':`Осталось: ${item.stock}`}</small></div><div className="market-item-buy"><strong>{money(item.price)} <small>EGL</small></strong><button className="primary" disabled={busy || item.stock===0 || balance<item.price} onClick={()=>buyItem(item)}>{item.stock===0?'Нет в наличии':balance<item.price?'Не хватает EGL':'Купить'}</button></div></article>)}</div><div className="orders-block"><h3>Мои покупки</h3>{orders.length===0?<p className="orders-empty">Покупок пока нет.</p>:orders.map(order=><div className="order-row" key={order.id}><span><b>{order.item_title}</b><small>{new Date(order.created_at).toLocaleString('ru-RU')}</small></span><strong>−{money(order.amount)} EGL</strong></div>)}</div></section>}
-      {isAdmin&&<div className="admin-note"><ShieldCheck size={18}/> Администраторский аккаунт распознан. Выдача EGL будет добавлена через защищённую серверную функцию.</div>}
+      {tab==='market' && <section className="panel"><div className="panel-heading"><div><h2>Eagle Market</h2><p>Покупай цифровые предметы за EGL</p></div><ShoppingBag/></div>{notice && <div className="message market-message">{notice}</div>}<div className="market-grid">{marketItems.length===0 ? <div className="empty"><div className="empty-icon"><Store/></div><b>Пока нет товаров</b><p>Каталог скоро пополнится.</p></div> : marketItems.map(item=><article className="market-item" key={item.id}><div className="market-item-art"><ShoppingBag/></div><div className="market-item-copy"><b>{item.title}</b><p>{item.description}</p><small>{item.stock===null?'Без ограничения':`Осталось: ${item.stock}`}{isAdmin&&!item.active?' · Скрыт':''}</small></div><div className="market-item-buy"><strong>{money(item.price)} <small>EGL</small></strong>{isAdmin ? <button className="primary" disabled={busy} onClick={()=>toggleMarketItem(item)}>{item.active?'Скрыть':'Опубликовать'}</button> : <button className="primary" disabled={busy || item.stock===0 || balance<item.price} onClick={()=>buyItem(item)}>{item.stock===0?'Нет в наличии':balance<item.price?'Не хватает EGL':'Купить'}</button>}</div></article>)}</div><div className="orders-block"><h3>Мои покупки</h3>{orders.length===0?<p className="orders-empty">Покупок пока нет.</p>:orders.map(order=><div className="order-row" key={order.id}><span><b>{order.item_title}</b><small>{new Date(order.created_at).toLocaleString('ru-RU')}</small></span><strong>−{money(order.amount)} EGL</strong></div>)}</div></section>}
+      {tab==='admin'&&isAdmin&&<section className="panel admin-panel">
+        <div className="panel-heading"><div><h2>Админ-панель</h2><p>Все операции проверяются сервером</p></div><ShieldCheck/></div>
+        {notice&&<div className="message market-message">{notice}</div>}
+        <h3 className="admin-section-title">Выдать или списать EGL</h3>
+        <form className="transfer-form" onSubmit={adjustEgl}>
+          <label>Username пользователя<input value={adminTarget} onChange={e=>setAdminTarget(e.target.value)} placeholder="@username" required/></label>
+          <label>Количество EGL<input type="number" min="1" step="1" value={adminAmount} onChange={e=>setAdminAmount(e.target.value)} placeholder="Например, 100" required/></label>
+          <label>Причина операции<input value={adminReason} onChange={e=>setAdminReason(e.target.value)} placeholder="Например, награда за конкурс" minLength={3} required/></label>
+          <label>Тип операции<select value={adminAction} onChange={e=>setAdminAction(e.target.value)}><option value="credit">Начислить EGL</option><option value="debit">Списать EGL</option></select></label>
+          <button className="primary full" disabled={busy}>{busy?'Выполняем…':'Подтвердить операцию'}</button>
+        </form>
+        <div className="orders-block">
+          <h3 className="admin-section-title">Добавить предмет в маркет</h3>
+          <form className="transfer-form" onSubmit={createMarketItem}>
+            <label>Название<input value={newItemTitle} onChange={e=>setNewItemTitle(e.target.value)} maxLength={60} minLength={3} required placeholder="Название предмета"/></label>
+            <label>Описание<input value={newItemDescription} onChange={e=>setNewItemDescription(e.target.value)} maxLength={300} placeholder="Краткое описание"/></label>
+            <label>Цена в EGL<input type="number" min="1" step="1" value={newItemPrice} onChange={e=>setNewItemPrice(e.target.value)} required placeholder="Цена"/></label>
+            <label>Остаток (пусто = без ограничений)<input type="number" min="0" step="1" value={newItemStock} onChange={e=>setNewItemStock(e.target.value)} placeholder="Без ограничений"/></label>
+            <button className="primary full" disabled={busy}>{busy?'Добавляем…':'Добавить предмет'}</button>
+          </form>
+        </div>
+        <div className="orders-block">
+          <h3 className="admin-section-title">Управление предметами</h3>
+          {marketItems.map(item=><div className="admin-item-row" key={item.id}><span><b>{item.title}</b><small>{money(item.price)} EGL · {item.active?'Опубликован':'Скрыт'}</small></span><button className="text-button" disabled={busy} onClick={()=>toggleMarketItem(item)}>{item.active?'Скрыть':'Опубликовать'}</button></div>)}
+        </div>
+      </section>}
+      {isAdmin&&tab!=='admin'&&<div className="admin-note"><ShieldCheck size={18}/> Администраторский аккаунт распознан. Управление балансами и товарами находится во вкладке «Админка».</div>}
       <footer>© EAGLE COIN · EGL — внутренняя игровая валюта</footer>
     </main></div>
 }
