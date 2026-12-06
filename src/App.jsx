@@ -58,13 +58,13 @@ function Auth({ onDone, confirmationMessage }) {
     } catch (e) { setError(e.message || 'Не удалось выполнить вход') }
     finally { setBusy(false) }
   }
-  return <PromoBanner/><section className="auth-card"><div className="brand-mark small"><Bird/></div><h2>{mode === 'login' ? 'С возвращением' : 'Создать аккаунт'}</h2><p>Войди в Eagle Wallet</p>
+  return <><PromoBanner/><section className="auth-card"><div className="brand-mark small"><Bird/></div><h2>{mode === 'login' ? 'С возвращением' : 'Создать аккаунт'}</h2><p>Войди в Eagle Wallet</p>
     {confirmationMessage && <div className="message">{confirmationMessage}</div>}<form onSubmit={submit}>{mode === 'signup' && <label>Username<input value={username} onChange={e=>setUsername(e.target.value)} placeholder="eagle_user" required maxLength={20}/></label>}
       <label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/></label>
       <label>Пароль<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Минимум 8 символов" minLength={8} required/></label>
       {error && <div className="message">{error}</div>}<button className="primary full" disabled={busy}>{busy ? 'Подожди…' : mode === 'login' ? 'Войти' : 'Зарегистрироваться'}</button>
     </form><button className="text-button" onClick={()=>{setMode(mode==='login'?'signup':'login');setError('')}}>{mode==='login'?'Нет аккаунта? Создать':'Уже есть аккаунт? Войти'}</button>
-  </section>
+  </section></>
 }
 
 function Dashboard({ session, confirmationMessage }) {
