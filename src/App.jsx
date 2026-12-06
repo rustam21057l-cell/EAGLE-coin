@@ -1,0 +1,112 @@
+import { useEffect, useMemo, useState } from 'react'
+import { supabase, isSupabaseConfigured } from './lib/supabase'
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bird, CircleHelp, Clock3, Coins, LogOut, Search, ShieldCheck, Store, Wallet } from 'lucide-react'
+
+const money = (value = 0) => new Intl.NumberFormat('ru-RU').format(value)
+const shortId = (id = '') => id.slice(0, 8)
+
+function SetupNotice() {
+  return <main className="setup-shell"><div className="setup-card">
+    <div className="brand-mark"><Bird size={30}/></div><div className="eyebrow">EAGLE NETWORK</div>
+    <h1>EAGLE <span>COIN</span></h1><p className="lead">Твоя внутренняя валюта. Переводи EGL, следи за балансом и историей операций.</p>
+    <div className="setup-warning"><CircleHelp size={20}/><div><b>Нужно подключить базу данных</b><p>Основа сайта уже подготовлена. Для регистрации и настоящих переводов нужно создать Supabase-проект и добавить его URL и публичный ключ в настройки деплоя.</p></div></div>
+    <div className="feature-grid"><div><Wallet/><b>Eagle Wallet</b><small>Баланс EGL</small></div><div><ArrowLeftRight/><b>Переводы</b><small>По @username</small></div><div><Clock3/><b>История</b><small>Все операции</small></div></div>
+    <p className="footnote">EGL — внутренняя игровая единица сайта. Не криптовалюта и не денежный актив.</p>
+  </div></main>
+}
+
+function Auth({ onDone }) {
+  const [mode, setMode] = useState('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [username, setUsername] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function submit(e) {
+    e.preventDefault(); setBusy(true); setError('')
+    try {
+      if (mode === 'signup') {
+        const clean = username.trim().toLowerCase().replace(/^@/, '')
+        if (!/^[a-z0-9_]{3,20}$/.test(clean)) throw new Error('Username: 3–20 символов, латиница, цифры и _.')
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { username: clean } } })
+        if (error) throw error
+        if (!data.session) setError('Проверь почту и подтверди регистрацию.')
+        else onDone(data.session)
+      } else {
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+        if (error) throw error
+        onDone(data.session)
+      }
+    } catch (e) { setError(e.message || 'Не удалось выполнить вход') }
+    finally { setBusy(false) }
+  }
+  return <section className="auth-card"><div className="brand-mark small"><Bird/></div><h2>{mode === 'login' ? 'С возвращением' : 'Создать аккаунт'}</h2><p>Войди в Eagle Wallet</p>
+    <form onSubmit={submit}>{mode === 'signup' && <label>Username<input value={username} onChange={e=>setUsername(e.target.value)} placeholder="eagle_user" required maxLength={20}/></label>}
+      <label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/></label>
+      <label>Пароль<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Минимум 8 символов" minLength={8} required/></label>
+      {error && <div className="message">{error}</div>}<button className="primary full" disabled={busy}>{busy ? 'Подожди…' : mode === 'login' ? 'Войти' : 'Зарегистрироваться'}</button>
+    </form><button className="text-button" onClick={()=>{setMode(mode==='login'?'signup':'login');setError('')}}>{mode==='login'?'Нет аккаунта? Создать':'Уже есть аккаунт? Войти'}</button>
+  </section>
+}
+
+function Dashboard({ session }) {
+  const [profile, setProfile] = useState(null)
+  const [balance, setBalance] = useState(0)
+  const [history, setHistory] = useState([])
+  const [tab, setTab] = useState('wallet')
+  const [recipient, setRecipient] = useState('')
+  const [amount, setAmount] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [search, setSearch] = useState('')
+  const user = session.user
+  const isAdmin = user.app_metadata?.role === 'admin'
+
+  async function load() {
+    const [{data: p}, {data: w}, {data: tx}] = await Promise.all([
+      supabase.from('profiles').select('id, username, created_at').eq('id', user.id).maybeSingle(),
+      supabase.from('wallets').select('balance').eq('user_id', user.id).maybeSingle(),
+      supabase.from('transactions').select('id, sender_id, recipient_id, amount, kind, created_at, sender:profiles!transactions_sender_id_fkey(username), recipient:profiles!transactions_recipient_id_fkey(username)').or(`sender_id.eq.${user.id},recipient_id.eq.${user.id}`).order('created_at',{ascending:false}).limit(30)
+    ])
+    setProfile(p); setBalance(w?.balance || 0); setHistory(tx || [])
+  }
+  useEffect(()=>{load()},[])
+  async function transfer(e) {
+    e.preventDefault(); setBusy(true); setNotice('')
+    const to = recipient.trim().replace(/^@/,'').toLowerCase()
+    const n = Number(amount)
+    if (!Number.isSafeInteger(n) || n <= 0) { setNotice('Укажи целое положительное количество EGL.'); setBusy(false); return }
+    const {error} = await supabase.rpc('transfer_egl', { p_recipient_username: to, p_amount: n })
+    if (error) setNotice(error.message)
+    else { setNotice('Перевод отправлен.'); setRecipient(''); setAmount(''); await load() }
+    setBusy(false)
+  }
+  async function logout() { await supabase.auth.signOut() }
+  const visibleHistory = useMemo(()=>history.filter(x=>(x.sender?.username||'').includes(search.toLowerCase())||(x.recipient?.username||'').includes(search.toLowerCase())),[history,search])
+  return <div className="app-shell"><header className="topbar"><a className="brand" href="#"><span className="brand-icon"><Bird/></span><span>EAGLE <b>COIN</b></span></a><div className="user-chip">@{profile?.username || '...'}</div><button className="icon-btn" onClick={logout} aria-label="Выйти"><LogOut size={18}/></button></header>
+    <main className="dashboard"><div className="welcome"><div><div className="eyebrow">EAGLE WALLET</div><h1>Привет, {profile?.username || 'орёл'} 👋</h1><p>Твой центр управления EGL</p></div><div className="avatar"><Bird/></div></div>
+      <section className="balance-card"><div className="balance-top"><span><Coins size={17}/> ОБЩИЙ БАЛАНС</span><span className="live-dot">● Активен</span></div><div className="balance-value">{money(balance)} <small>EGL</small></div><div className="balance-bottom"><span>Внутренние единицы EAGLE COIN</span><span>№ {shortId(user.id)}</span></div></section>
+      <nav className="tabs"><button className={tab==='wallet'?'active':''} onClick={()=>setTab('wallet')}><Wallet/>Кошелёк</button><button className={tab==='send'?'active':''} onClick={()=>setTab('send')}><ArrowUpRight/>Перевести</button><button className={tab==='market'?'active':''} onClick={()=>setTab('market')}><Store/>Маркет</button></nav>
+      {tab==='wallet' && <section className="panel"><div className="panel-heading"><div><h2>Последние операции</h2><p>История движения EGL</p></div><Clock3/></div><div className="history-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Поиск по username"/></div>
+        {visibleHistory.length===0?<div className="empty"><div className="empty-icon"><Coins/></div><b>Пока тихо</b><p>Здесь появятся твои переводы и начисления.</p></div>:visibleHistory.map(t=>{const incoming=t.recipient_id===user.id;return <div className="transaction" key={t.id}><div className={'tx-icon '+(incoming?'in':'out')}>{incoming?<ArrowDownLeft/>:<ArrowUpRight/>}</div><div className="tx-main"><b>{t.kind==='admin_credit'?'Начисление':incoming?'От '+(t.sender?.username||'пользователя'):'Кому '+(t.recipient?.username||'пользователю')}</b><small>{new Date(t.created_at).toLocaleString('ru-RU')}</small></div><strong className={incoming?'positive':'negative'}>{incoming?'+':'−'}{money(t.amount)} EGL</strong></div>})}
+      </section>}
+      {tab==='send' && <section className="panel"><div className="panel-heading"><div><h2>Отправить EGL</h2><p>Перевод по уникальному username</p></div><ArrowLeftRight/></div><form className="transfer-form" onSubmit={transfer}><label>Получатель<input value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="@username" required/></label><label>Количество EGL<input type="number" min="1" step="1" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Например, 100" required/></label><div className="available">Доступно: <b>{money(balance)} EGL</b></div>{notice&&<div className="message">{notice}</div>}<button className="primary full" disabled={busy}>{busy?'Отправляем…':'Подтвердить перевод'}</button></form></section>}
+      {tab==='market' && <section className="panel market-empty"><div className="empty-icon"><Store/></div><h2>Eagle Market</h2><p>Маркет появится в следующем обновлении.</p><span className="coming">СКОРО</span></section>}
+      {isAdmin&&<div className="admin-note"><ShieldCheck size={18}/> Администраторский аккаунт распознан. Выдача EGL будет добавлена через защищённую серверную функцию.</div>}
+      <footer>© EAGLE COIN · EGL — внутренняя игровая валюта</footer>
+    </main></div>
+}
+
+export default function App() {
+  const [session,setSession] = useState(null)
+  const [ready,setReady] = useState(false)
+  useEffect(()=>{
+    if(!isSupabaseConfigured){setReady(true);return}
+    supabase.auth.getSession().then(({data})=>{setSession(data.session);setReady(true)})
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,next)=>setSession(next))
+    return ()=>subscription.unsubscribe()
+  },[])
+  if(!isSupabaseConfigured) return <SetupNotice/>
+  if(!ready) return <div className="loading">Загружаем Eagle Wallet…</div>
+  return session?<Dashboard session={session}/>:<main className="auth-shell"><Auth onDone={setSession}/></main>
+}
