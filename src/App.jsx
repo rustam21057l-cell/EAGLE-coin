@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bird, CircleHelp, Clock3, Coins, LogOut, Search, ShieldCheck, Store, Wallet } from 'lucide-react'
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bird, CircleHelp, Clock3, Coins, LogOut, Search, ShieldCheck, ShoppingBag, Store, Wallet } from 'lucide-react'
 
 const money = (value = 0) => new Intl.NumberFormat('ru-RU').format(value)
 const shortId = (id = '') => id.slice(0, 8)
@@ -53,6 +53,8 @@ function Dashboard({ session, confirmationMessage }) {
   const [profile, setProfile] = useState(null)
   const [balance, setBalance] = useState(0)
   const [history, setHistory] = useState([])
+  const [marketItems, setMarketItems] = useState([])
+  const [orders, setOrders] = useState([])
   const [tab, setTab] = useState('wallet')
   const [recipient, setRecipient] = useState('')
   const [amount, setAmount] = useState('')
@@ -63,12 +65,14 @@ function Dashboard({ session, confirmationMessage }) {
   const isAdmin = user.app_metadata?.role === 'admin'
 
   async function load() {
-    const [{data: p}, {data: w}, {data: tx}] = await Promise.all([
+    const [{data: p}, {data: w}, {data: tx}, {data: items}, {data: purchases}] = await Promise.all([
       supabase.from('profiles').select('id, username, created_at').eq('id', user.id).maybeSingle(),
       supabase.from('wallets').select('balance').eq('user_id', user.id).maybeSingle(),
-      supabase.from('transactions').select('id, sender_id, recipient_id, amount, kind, created_at, sender:profiles!transactions_sender_id_fkey(username), recipient:profiles!transactions_recipient_id_fkey(username)').or(`sender_id.eq.${user.id},recipient_id.eq.${user.id}`).order('created_at',{ascending:false}).limit(30)
+      supabase.from('transactions').select('id, sender_id, recipient_id, amount, kind, created_at, sender:profiles!transactions_sender_id_fkey(username), recipient:profiles!transactions_recipient_id_fkey(username)').or(`sender_id.eq.${user.id},recipient_id.eq.${user.id}`).order('created_at',{ascending:false}).limit(30),
+      supabase.from('market_items').select('id,title,description,price,stock').eq('active',true).order('price'),
+      supabase.from('market_orders').select('id,item_title,amount,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(10)
     ])
-    setProfile(p); setBalance(w?.balance || 0); setHistory(tx || [])
+    setProfile(p); setBalance(w?.balance || 0); setHistory(tx || []); setMarketItems(items || []); setOrders(purchases || [])
   }
   useEffect(()=>{load()},[])
   async function transfer(e) {
@@ -81,6 +85,14 @@ function Dashboard({ session, confirmationMessage }) {
     else { setNotice('Перевод отправлен.'); setRecipient(''); setAmount(''); await load() }
     setBusy(false)
   }
+  async function buyItem(item) {
+    if (!window.confirm(`Купить «${item.title}» за ${money(item.price)} EGL?`)) return
+    setBusy(true); setNotice('')
+    const {error} = await supabase.rpc('purchase_market_item', { p_item_id: item.id })
+    if (error) setNotice(error.message)
+    else { setNotice(`Покупка «${item.title}» оформлена!`); await load() }
+    setBusy(false)
+  }
   async function logout() { await supabase.auth.signOut() }
   const visibleHistory = useMemo(()=>history.filter(x=>(x.sender?.username||'').includes(search.toLowerCase())||(x.recipient?.username||'').includes(search.toLowerCase())),[history,search])
   return <div className="app-shell"><header className="topbar"><a className="brand" href="#"><span className="brand-icon"><Bird/></span><span>EAGLE <b>COIN</b></span></a><div className="user-chip">@{profile?.username || '...'}</div><button className="icon-btn" onClick={logout} aria-label="Выйти"><LogOut size={18}/></button></header>
@@ -88,10 +100,10 @@ function Dashboard({ session, confirmationMessage }) {
       <section className="balance-card"><div className="balance-top"><span><Coins size={17}/> ОБЩИЙ БАЛАНС</span><span className="live-dot">● Активен</span></div><div className="balance-value">{money(balance)} <small>EGL</small></div><div className="balance-bottom"><span>Внутренние единицы EAGLE COIN</span><span>№ {shortId(user.id)}</span></div></section>
       <nav className="tabs"><button className={tab==='wallet'?'active':''} onClick={()=>setTab('wallet')}><Wallet/>Кошелёк</button><button className={tab==='send'?'active':''} onClick={()=>setTab('send')}><ArrowUpRight/>Перевести</button><button className={tab==='market'?'active':''} onClick={()=>setTab('market')}><Store/>Маркет</button></nav>
       {tab==='wallet' && <section className="panel"><div className="panel-heading"><div><h2>Последние операции</h2><p>История движения EGL</p></div><Clock3/></div><div className="history-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Поиск по username"/></div>
-        {visibleHistory.length===0?<div className="empty"><div className="empty-icon"><Coins/></div><b>Пока тихо</b><p>Здесь появятся твои переводы и начисления.</p></div>:visibleHistory.map(t=>{const incoming=t.recipient_id===user.id;return <div className="transaction" key={t.id}><div className={'tx-icon '+(incoming?'in':'out')}>{incoming?<ArrowDownLeft/>:<ArrowUpRight/>}</div><div className="tx-main"><b>{t.kind==='admin_credit'?'Начисление':incoming?'От '+(t.sender?.username||'пользователя'):'Кому '+(t.recipient?.username||'пользователю')}</b><small>{new Date(t.created_at).toLocaleString('ru-RU')}</small></div><strong className={incoming?'positive':'negative'}>{incoming?'+':'−'}{money(t.amount)} EGL</strong></div>})}
+        {visibleHistory.length===0?<div className="empty"><div className="empty-icon"><Coins/></div><b>Пока тихо</b><p>Здесь появятся твои переводы и начисления.</p></div>:visibleHistory.map(t=>{const incoming=t.recipient_id===user.id;return <div className="transaction" key={t.id}><div className={'tx-icon '+(incoming?'in':'out')}>{incoming?<ArrowDownLeft/>:<ArrowUpRight/>}</div><div className="tx-main"><b>{t.kind==='admin_credit'?'Начисление':t.kind==='market_purchase'?'Покупка в Eagle Market':t.kind==='admin_debit'?'Списание администратора':incoming?'От '+(t.sender?.username||'пользователя'):'Кому '+(t.recipient?.username||'пользователю')}</b><small>{new Date(t.created_at).toLocaleString('ru-RU')}</small></div><strong className={incoming?'positive':'negative'}>{incoming?'+':'−'}{money(t.amount)} EGL</strong></div>})}
       </section>}
       {tab==='send' && <section className="panel"><div className="panel-heading"><div><h2>Отправить EGL</h2><p>Перевод по уникальному username</p></div><ArrowLeftRight/></div><form className="transfer-form" onSubmit={transfer}><label>Получатель<input value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="@username" required/></label><label>Количество EGL<input type="number" min="1" step="1" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Например, 100" required/></label><div className="available">Доступно: <b>{money(balance)} EGL</b></div>{notice&&<div className="message">{notice}</div>}<button className="primary full" disabled={busy}>{busy?'Отправляем…':'Подтвердить перевод'}</button></form></section>}
-      {tab==='market' && <section className="panel market-empty"><div className="empty-icon"><Store/></div><h2>Eagle Market</h2><p>Маркет появится в следующем обновлении.</p><span className="coming">СКОРО</span></section>}
+      {tab==='market' && <section className="panel"><div className="panel-heading"><div><h2>Eagle Market</h2><p>Покупай цифровые предметы за EGL</p></div><ShoppingBag/></div>{notice && <div className="message market-message">{notice}</div>}<div className="market-grid">{marketItems.length===0 ? <div className="empty"><div className="empty-icon"><Store/></div><b>Пока нет товаров</b><p>Каталог скоро пополнится.</p></div> : marketItems.map(item=><article className="market-item" key={item.id}><div className="market-item-art"><ShoppingBag/></div><div className="market-item-copy"><b>{item.title}</b><p>{item.description}</p><small>{item.stock===null?'Без ограничения':`Осталось: ${item.stock}`}</small></div><div className="market-item-buy"><strong>{money(item.price)} <small>EGL</small></strong><button className="primary" disabled={busy || item.stock===0 || balance<item.price} onClick={()=>buyItem(item)}>{item.stock===0?'Нет в наличии':balance<item.price?'Не хватает EGL':'Купить'}</button></div></article>)}</div><div className="orders-block"><h3>Мои покупки</h3>{orders.length===0?<p className="orders-empty">Покупок пока нет.</p>:orders.map(order=><div className="order-row" key={order.id}><span><b>{order.item_title}</b><small>{new Date(order.created_at).toLocaleString('ru-RU')}</small></span><strong>−{money(order.amount)} EGL</strong></div>)}</div></section>}
       {isAdmin&&<div className="admin-note"><ShieldCheck size={18}/> Администраторский аккаунт распознан. Выдача EGL будет добавлена через защищённую серверную функцию.</div>}
       <footer>© EAGLE COIN · EGL — внутренняя игровая валюта</footer>
     </main></div>
