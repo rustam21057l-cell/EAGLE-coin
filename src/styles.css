@@ -32,3 +32,13 @@
 .auth-shell{display:flex;flex-direction:column;justify-content:center;gap:0}
 .auth-shell .promo-banner{width:min(100%,420px);margin-bottom:14px}
 @media(max-width:560px){.promo-banner{gap:10px;padding:13px}.promo-gift{width:40px;height:40px;flex-basis:40px}.promo-copy b{font-size:12px}.promo-copy p{font-size:10px}.promo-count{font-size:11px;padding:7px}}
+
+.admin-panel{margin-top:14px}
+.admin-section-title{margin:18px 0 14px;font:600 15px 'Space Grotesk';color:#e9c15f}
+.admin-item-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid #29384b}
+.admin-item-row span{display:flex;flex-direction:column;gap:5px}
+.admin-item-row b{font-size:12px}
+.admin-item-row small{font-size:10px;color:#8798ad}
+.admin-item-row .text-button{border:1px solid #67552f;border-radius:9px;padding:8px 11px;background:#282315;color:#edc96d;font-size:11px}
+.admin-panel select{width:100%;padding:14px 15px;border:1px solid #304158;border-radius:11px;background:#0c141f;color:#f2f5fa;outline:0}
+@media(max-width:560px){.tabs{flex-wrap:wrap}.tabs button{min-width:42%}}
