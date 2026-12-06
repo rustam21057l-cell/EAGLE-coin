@@ -15,7 +15,7 @@ function SetupNotice() {
   </div></main>
 }
 
-function Auth({ onDone }) {
+function Auth({ onDone, confirmationMessage }) {
   const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -28,7 +28,7 @@ function Auth({ onDone }) {
       if (mode === 'signup') {
         const clean = username.trim().toLowerCase().replace(/^@/, '')
         if (!/^[a-z0-9_]{3,20}$/.test(clean)) throw new Error('Username: 3–20 символов, латиница, цифры и _.')
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { username: clean } } })
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { username: clean }, emailRedirectTo: 'https://rustam21057l-cell.github.io/EAGLE-coin/?confirmed=1' } })
         if (error) throw error
         if (!data.session) setError('Проверь почту и подтверди регистрацию.')
         else onDone(data.session)
@@ -41,7 +41,7 @@ function Auth({ onDone }) {
     finally { setBusy(false) }
   }
   return <section className="auth-card"><div className="brand-mark small"><Bird/></div><h2>{mode === 'login' ? 'С возвращением' : 'Создать аккаунт'}</h2><p>Войди в Eagle Wallet</p>
-    <form onSubmit={submit}>{mode === 'signup' && <label>Username<input value={username} onChange={e=>setUsername(e.target.value)} placeholder="eagle_user" required maxLength={20}/></label>}
+    {confirmationMessage && <div className="message">{confirmationMessage}</div>}<form onSubmit={submit}>{mode === 'signup' && <label>Username<input value={username} onChange={e=>setUsername(e.target.value)} placeholder="eagle_user" required maxLength={20}/></label>}
       <label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/></label>
       <label>Пароль<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Минимум 8 символов" minLength={8} required/></label>
       {error && <div className="message">{error}</div>}<button className="primary full" disabled={busy}>{busy ? 'Подожди…' : mode === 'login' ? 'Войти' : 'Зарегистрироваться'}</button>
@@ -49,7 +49,7 @@ function Auth({ onDone }) {
   </section>
 }
 
-function Dashboard({ session }) {
+function Dashboard({ session, confirmationMessage }) {
   const [profile, setProfile] = useState(null)
   const [balance, setBalance] = useState(0)
   const [history, setHistory] = useState([])
@@ -84,7 +84,7 @@ function Dashboard({ session }) {
   async function logout() { await supabase.auth.signOut() }
   const visibleHistory = useMemo(()=>history.filter(x=>(x.sender?.username||'').includes(search.toLowerCase())||(x.recipient?.username||'').includes(search.toLowerCase())),[history,search])
   return <div className="app-shell"><header className="topbar"><a className="brand" href="#"><span className="brand-icon"><Bird/></span><span>EAGLE <b>COIN</b></span></a><div className="user-chip">@{profile?.username || '...'}</div><button className="icon-btn" onClick={logout} aria-label="Выйти"><LogOut size={18}/></button></header>
-    <main className="dashboard"><div className="welcome"><div><div className="eyebrow">EAGLE WALLET</div><h1>Привет, {profile?.username || 'орёл'} 👋</h1><p>Твой центр управления EGL</p></div><div className="avatar"><Bird/></div></div>
+    <main className="dashboard">{confirmationMessage && <div className="message">{confirmationMessage}</div>}<div className="welcome"><div><div className="eyebrow">EAGLE WALLET</div><h1>Привет, {profile?.username || 'орёл'} 👋</h1><p>Твой центр управления EGL</p></div><div className="avatar"><Bird/></div></div>
       <section className="balance-card"><div className="balance-top"><span><Coins size={17}/> ОБЩИЙ БАЛАНС</span><span className="live-dot">● Активен</span></div><div className="balance-value">{money(balance)} <small>EGL</small></div><div className="balance-bottom"><span>Внутренние единицы EAGLE COIN</span><span>№ {shortId(user.id)}</span></div></section>
       <nav className="tabs"><button className={tab==='wallet'?'active':''} onClick={()=>setTab('wallet')}><Wallet/>Кошелёк</button><button className={tab==='send'?'active':''} onClick={()=>setTab('send')}><ArrowUpRight/>Перевести</button><button className={tab==='market'?'active':''} onClick={()=>setTab('market')}><Store/>Маркет</button></nav>
       {tab==='wallet' && <section className="panel"><div className="panel-heading"><div><h2>Последние операции</h2><p>История движения EGL</p></div><Clock3/></div><div className="history-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Поиск по username"/></div>
@@ -100,6 +100,7 @@ function Dashboard({ session }) {
 export default function App() {
   const [session,setSession] = useState(null)
   const [ready,setReady] = useState(false)
+  const [confirmationMessage] = useState(() => new URLSearchParams(window.location.search).get('confirmed') === '1' ? 'Почта подтверждена! Теперь можно пользоваться EAGLE COIN.' : '')
   useEffect(()=>{
     if(!isSupabaseConfigured){setReady(true);return}
     supabase.auth.getSession().then(({data})=>{setSession(data.session);setReady(true)})
@@ -108,5 +109,5 @@ export default function App() {
   },[])
   if(!isSupabaseConfigured) return <SetupNotice/>
   if(!ready) return <div className="loading">Загружаем Eagle Wallet…</div>
-  return session?<Dashboard session={session}/>:<main className="auth-shell"><Auth onDone={setSession}/></main>
+  return session?<Dashboard session={session} confirmationMessage={confirmationMessage}/>:<main className="auth-shell"><Auth onDone={setSession} confirmationMessage={confirmationMessage}/></main>
 }
