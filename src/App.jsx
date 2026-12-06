@@ -15,6 +15,24 @@ function SetupNotice() {
   </div></main>
 }
 
+function PromoBanner() {
+  const [promo, setPromo] = useState(null)
+  useEffect(() => {
+    supabase.rpc('get_promo_status').then(({data}) => {
+      if (data?.[0]) setPromo(data[0])
+    })
+  }, [])
+  return <section className="promo-banner">
+    <div className="promo-gift"><Coins size={25}/></div>
+    <div className="promo-copy">
+      <span className="promo-kicker">АКЦИЯ ДЛЯ ПЕРВЫХ 100</span>
+      <b>Первые 100 пользователей получат по 100 EGL в подарок!</b>
+      <p>{promo ? (promo.remaining > 0 ? `Успей зарегистрироваться. Свободно мест: ${promo.remaining} из 100.` : 'Все 100 бонусных мест уже заняты.') : 'Бонус начисляется автоматически при создании аккаунта.'}</p>
+    </div>
+    <div className="promo-count">{promo ? `${promo.claimed}/100` : '100 EGL'}</div>
+  </section>
+}
+
 function Auth({ onDone, confirmationMessage }) {
   const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('')
@@ -40,7 +58,7 @@ function Auth({ onDone, confirmationMessage }) {
     } catch (e) { setError(e.message || 'Не удалось выполнить вход') }
     finally { setBusy(false) }
   }
-  return <section className="auth-card"><div className="brand-mark small"><Bird/></div><h2>{mode === 'login' ? 'С возвращением' : 'Создать аккаунт'}</h2><p>Войди в Eagle Wallet</p>
+  return <PromoBanner/><section className="auth-card"><div className="brand-mark small"><Bird/></div><h2>{mode === 'login' ? 'С возвращением' : 'Создать аккаунт'}</h2><p>Войди в Eagle Wallet</p>
     {confirmationMessage && <div className="message">{confirmationMessage}</div>}<form onSubmit={submit}>{mode === 'signup' && <label>Username<input value={username} onChange={e=>setUsername(e.target.value)} placeholder="eagle_user" required maxLength={20}/></label>}
       <label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/></label>
       <label>Пароль<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Минимум 8 символов" minLength={8} required/></label>
@@ -96,11 +114,11 @@ function Dashboard({ session, confirmationMessage }) {
   async function logout() { await supabase.auth.signOut() }
   const visibleHistory = useMemo(()=>history.filter(x=>(x.sender?.username||'').includes(search.toLowerCase())||(x.recipient?.username||'').includes(search.toLowerCase())),[history,search])
   return <div className="app-shell"><header className="topbar"><a className="brand" href="#"><span className="brand-icon"><Bird/></span><span>EAGLE <b>COIN</b></span></a><div className="user-chip">@{profile?.username || '...'}</div><button className="icon-btn" onClick={logout} aria-label="Выйти"><LogOut size={18}/></button></header>
-    <main className="dashboard">{confirmationMessage && <div className="message">{confirmationMessage}</div>}<div className="welcome"><div><div className="eyebrow">EAGLE WALLET</div><h1>Привет, {profile?.username || 'орёл'} 👋</h1><p>Твой центр управления EGL</p></div><div className="avatar"><Bird/></div></div>
+    <main className="dashboard">{confirmationMessage && <div className="message">{confirmationMessage}</div>}<PromoBanner/><div className="welcome"><div><div className="eyebrow">EAGLE WALLET</div><h1>Привет, {profile?.username || 'орёл'} 👋</h1><p>Твой центр управления EGL</p></div><div className="avatar"><Bird/></div></div>
       <section className="balance-card"><div className="balance-top"><span><Coins size={17}/> ОБЩИЙ БАЛАНС</span><span className="live-dot">● Активен</span></div><div className="balance-value">{money(balance)} <small>EGL</small></div><div className="balance-bottom"><span>Внутренние единицы EAGLE COIN</span><span>№ {shortId(user.id)}</span></div></section>
       <nav className="tabs"><button className={tab==='wallet'?'active':''} onClick={()=>setTab('wallet')}><Wallet/>Кошелёк</button><button className={tab==='send'?'active':''} onClick={()=>setTab('send')}><ArrowUpRight/>Перевести</button><button className={tab==='market'?'active':''} onClick={()=>setTab('market')}><Store/>Маркет</button></nav>
       {tab==='wallet' && <section className="panel"><div className="panel-heading"><div><h2>Последние операции</h2><p>История движения EGL</p></div><Clock3/></div><div className="history-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Поиск по username"/></div>
-        {visibleHistory.length===0?<div className="empty"><div className="empty-icon"><Coins/></div><b>Пока тихо</b><p>Здесь появятся твои переводы и начисления.</p></div>:visibleHistory.map(t=>{const incoming=t.recipient_id===user.id;return <div className="transaction" key={t.id}><div className={'tx-icon '+(incoming?'in':'out')}>{incoming?<ArrowDownLeft/>:<ArrowUpRight/>}</div><div className="tx-main"><b>{t.kind==='admin_credit'?'Начисление':t.kind==='market_purchase'?'Покупка в Eagle Market':t.kind==='admin_debit'?'Списание администратора':incoming?'От '+(t.sender?.username||'пользователя'):'Кому '+(t.recipient?.username||'пользователю')}</b><small>{new Date(t.created_at).toLocaleString('ru-RU')}</small></div><strong className={incoming?'positive':'negative'}>{incoming?'+':'−'}{money(t.amount)} EGL</strong></div>})}
+        {visibleHistory.length===0?<div className="empty"><div className="empty-icon"><Coins/></div><b>Пока тихо</b><p>Здесь появятся твои переводы и начисления.</p></div>:visibleHistory.map(t=>{const incoming=t.recipient_id===user.id;return <div className="transaction" key={t.id}><div className={'tx-icon '+(incoming?'in':'out')}>{incoming?<ArrowDownLeft/>:<ArrowUpRight/>}</div><div className="tx-main"><b>{t.kind==='promo_reward'?'Бонус за регистрацию':t.kind==='admin_credit'?'Начисление':t.kind==='market_purchase'?'Покупка в Eagle Market':t.kind==='admin_debit'?'Списание администратора':incoming?'От '+(t.sender?.username||'пользователя'):'Кому '+(t.recipient?.username||'пользователю')}</b><small>{new Date(t.created_at).toLocaleString('ru-RU')}</small></div><strong className={incoming?'positive':'negative'}>{incoming?'+':'−'}{money(t.amount)} EGL</strong></div>})}
       </section>}
       {tab==='send' && <section className="panel"><div className="panel-heading"><div><h2>Отправить EGL</h2><p>Перевод по уникальному username</p></div><ArrowLeftRight/></div><form className="transfer-form" onSubmit={transfer}><label>Получатель<input value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="@username" required/></label><label>Количество EGL<input type="number" min="1" step="1" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Например, 100" required/></label><div className="available">Доступно: <b>{money(balance)} EGL</b></div>{notice&&<div className="message">{notice}</div>}<button className="primary full" disabled={busy}>{busy?'Отправляем…':'Подтвердить перевод'}</button></form></section>}
       {tab==='market' && <section className="panel"><div className="panel-heading"><div><h2>Eagle Market</h2><p>Покупай цифровые предметы за EGL</p></div><ShoppingBag/></div>{notice && <div className="message market-message">{notice}</div>}<div className="market-grid">{marketItems.length===0 ? <div className="empty"><div className="empty-icon"><Store/></div><b>Пока нет товаров</b><p>Каталог скоро пополнится.</p></div> : marketItems.map(item=><article className="market-item" key={item.id}><div className="market-item-art"><ShoppingBag/></div><div className="market-item-copy"><b>{item.title}</b><p>{item.description}</p><small>{item.stock===null?'Без ограничения':`Осталось: ${item.stock}`}</small></div><div className="market-item-buy"><strong>{money(item.price)} <small>EGL</small></strong><button className="primary" disabled={busy || item.stock===0 || balance<item.price} onClick={()=>buyItem(item)}>{item.stock===0?'Нет в наличии':balance<item.price?'Не хватает EGL':'Купить'}</button></div></article>)}</div><div className="orders-block"><h3>Мои покупки</h3>{orders.length===0?<p className="orders-empty">Покупок пока нет.</p>:orders.map(order=><div className="order-row" key={order.id}><span><b>{order.item_title}</b><small>{new Date(order.created_at).toLocaleString('ru-RU')}</small></span><strong>−{money(order.amount)} EGL</strong></div>)}</div></section>}
